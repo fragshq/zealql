@@ -390,3 +390,88 @@ func TestInsertUnsafeNestedKeys(t *testing.T) {
 	require.Len(t, res, 1)
 	assert.Equal(t, map[string]any{key: "value"}, res[0]["meta"])
 }
+
+func TestDrop(t *testing.T) {
+	tests := []struct {
+		name  string
+		table string
+		drop  string
+		setup func(db *Database) error
+	}{
+		{name: "existing table", table: "users", drop: "users"},
+		{name: "different case", table: "users", drop: "Users"},
+		{name: "name that needs quoting", table: `my "odd"; table`, drop: `my "odd"; table`},
+		{name: "already dropped by a query", table: "users", drop: "users", setup: func(db *Database) error {
+			_, err := db.Query("DROP TABLE users")
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, err := NewDatabase()
+			require.NoError(t, err)
+			defer db.Close()
+			_, err = db.Insert(tt.table, []map[string]any{{"id": 1}})
+			require.NoError(t, err)
+			_, err = db.Insert("other", []map[string]any{{"id": 1}})
+			require.NoError(t, err)
+			if tt.setup != nil {
+				require.NoError(t, tt.setup(db))
+			}
+
+			require.NoError(t, db.Drop(tt.drop))
+
+			_, ok := db.GetTable(tt.table)
+			assert.False(t, ok)
+			assert.Equal(t, []string{"other"}, db.ListTables())
+			res, err := db.Query("SELECT name FROM sqlite_master WHERE type = 'table'")
+			require.NoError(t, err)
+			assert.Equal(t, []map[string]any{{"name": "other"}}, res)
+
+			// the name can be used again with a different schema, and the old rows are gone
+			_, err = db.Insert(tt.table, []map[string]any{{"email": "a@example.com"}})
+			require.NoError(t, err)
+			res, err = db.Query("SELECT * FROM " + quoteIdentifier(tt.table))
+			require.NoError(t, err)
+			assert.Equal(t, []map[string]any{{"email": "a@example.com"}}, res)
+		})
+	}
+}
+
+func TestDrop_Missing(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	defer db.Close()
+	assert.NoError(t, db.Drop("missing"))
+}
+
+func TestDrop_Error(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	_, err = db.Insert("users", []map[string]any{{"id": 1}})
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	// if the table can't be dropped, it stays registered
+	assert.ErrorContains(t, db.Drop("users"), "failed to drop table users")
+	_, ok := db.GetTable("users")
+	assert.True(t, ok)
+}
+
+func TestDrop_CloneIsNotAffected(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Insert("users", []map[string]any{{"id": 1}})
+	require.NoError(t, err)
+	clone, err := db.Clone()
+	require.NoError(t, err)
+	defer clone.Close()
+
+	require.NoError(t, db.Drop("users"))
+
+	assert.Equal(t, []string{"users"}, clone.ListTables())
+	res, err := clone.Query("SELECT * FROM users")
+	require.NoError(t, err)
+	assert.Len(t, res, 1)
+}

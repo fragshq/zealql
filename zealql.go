@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"strings"
 	"sync"
 
 	_ "modernc.org/sqlite"
@@ -124,6 +126,24 @@ func (d *Database) Insert(name string, data any, options ...InsertOption) (*Tabl
 		d.tables[name] = table
 	}
 	return table, nil
+}
+
+// Drop removes a table and all its data. The name is free to be used again, even with a different schema.
+// Dropping a table that doesn't exist is not an error. As in SQLite, the name is case-insensitive.
+// It is safe for concurrent use.
+func (d *Database) Drop(name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	// IF EXISTS because the table may have already been removed by a DROP TABLE statement passed to Query. In that
+	// case, it's still registered.
+	if _, err := d.db.Exec("DROP TABLE IF EXISTS " + quoteIdentifier(name)); err != nil {
+		return fmt.Errorf("failed to drop table %s: %w", name, err)
+	}
+	maps.DeleteFunc(d.tables, func(registered string, _ *Table) bool {
+		return strings.EqualFold(registered, name)
+	})
+	return nil
 }
 
 // toRows converts the data accepted by Insert into a slice of maps.

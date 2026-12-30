@@ -190,3 +190,36 @@ func TestCloneWhileWriting(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestDropWhileInserting checks that a table is always either both created and registered, or neither, when inserts and
+// drops of the same table race.
+func TestDropWhileInserting(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	defer db.Close()
+
+	const goroutines = 60
+	errs := make(chan error, goroutines)
+	wg := sync.WaitGroup{}
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if i%2 == 0 {
+				errs <- db.Drop("users")
+				return
+			}
+			_, err := db.Insert("users", []map[string]any{{"id": i}})
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		assert.NoError(t, err)
+	}
+
+	res, err := db.Query("SELECT name FROM sqlite_master WHERE type = 'table'")
+	require.NoError(t, err)
+	assert.Len(t, res, len(db.ListTables()))
+}

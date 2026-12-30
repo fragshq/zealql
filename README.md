@@ -105,6 +105,15 @@ CREATE TABLE IF NOT EXISTS "users" (
 
 The description is set when the table is created. Appending data to an existing table does not change it.
 
+### Dropping Tables
+Use `Drop` to remove a table and all its data:
+
+```go
+err := db.Drop("users")
+```
+
+The name can then be used again, even with a different schema. Dropping a table that doesn't exist is not an error. Prefer `Drop` over running a `DROP TABLE` statement with `Query`, which removes the table but leaves it in `ListTables` and `GetTable`.
+
 ### JSON Schema Comments
 When a column is inferred as a JSON field, ZealQL generates a JSON Schema representing the structure of that data and attaches it as a SQL comment:
 
