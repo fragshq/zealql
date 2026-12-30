@@ -9,6 +9,7 @@ ZealQL is a lightweight Go library that provides an in-memory SQLite wrapper wit
 - **Strict Schema Validation**: Subsequent calls to `Insert` for the same table validate that the new data structure is identical to the existing schema, preventing accidental data corruption.
 - **Embedded JSON Support**: Complex Go structures (maps, slices) are automatically marshaled to JSON strings for storage.
 - **JSON Schema Documentation**: Automatically generates and embeds JSON Schemas as SQL comments in the `CREATE TABLE` statement for structured columns.
+- **Table Descriptions**: Optionally describe what a table contains or where its data comes from. The description is included in the generated `CREATE TABLE` statement as a SQL comment.
 - **Deep Clonability**: Efficiently clone an entire database instance (data + schema) into a new isolated instance using SQLite's serialization API.
 - **Pointer Handling**: Correctly dereferences pointers during inference and ingestion.
 - **Fluent Querying**: Simplifies common SQLite operations while maintaining the power of standard SQL.
@@ -84,6 +85,25 @@ When you call `db.Insert` on a table that already exists, ZealQL:
 2. Compares it against the existing table schema.
 3. If the schemas are **identical** (same keys and types), the data is appended.
 4. If the schemas **differ** (extra keys, missing keys, or type mismatches), an error is returned.
+
+### Table Descriptions
+Use `WithDescription` to record what a table contains, or where its data comes from:
+
+```go
+table, _ := db.Insert("users", data, zealql.WithDescription("active users, exported from the CRM"))
+fmt.Println(table.ToSQL())
+```
+
+The description is available as `table.Description`, and `ToSQL()` includes it as a comment before the statement:
+
+```sql
+/* active users, exported from the CRM */
+CREATE TABLE IF NOT EXISTS "users" (
+  ...
+);
+```
+
+The description is set when the table is created. Appending data to an existing table does not change it.
 
 ### JSON Schema Comments
 When a column is inferred as a JSON field, ZealQL generates a JSON Schema representing the structure of that data and attaches it as a SQL comment:
