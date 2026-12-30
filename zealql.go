@@ -42,11 +42,31 @@ func NewDatabase() (*Database, error) {
 	}, nil
 }
 
+// InsertOption is an option for Insert.
+type InsertOption func(*insertOptions)
+
+type insertOptions struct {
+	description string
+}
+
+// WithDescription sets the description of the table, such as what the data is about or where it comes from. It is
+// included in Table.ToSQL as a SQL comment. It only applies when the insert creates the table: the description of an
+// existing table does not change.
+func WithDescription(description string) InsertOption {
+	return func(o *insertOptions) {
+		o.description = description
+	}
+}
+
 // Insert infers a table schema from data (a slice of maps), creates the table if it doesn't exist yet and inserts
 // the rows. If the table already exists, the inferred schema must be compatible with the existing one.
 // The whole operation is atomic: either the table is created and all rows are inserted, or nothing changes.
 // It is safe for concurrent use.
-func (d *Database) Insert(name string, data any) (*Table, error) {
+func (d *Database) Insert(name string, data any, options ...InsertOption) (*Table, error) {
+	opts := insertOptions{}
+	for _, opt := range options {
+		opt(&opts)
+	}
 	rows, err := toRows(data)
 	if err != nil {
 		return nil, err
@@ -55,6 +75,7 @@ func (d *Database) Insert(name string, data any) (*Table, error) {
 	if err != nil {
 		return nil, err
 	}
+	table.Description = opts.description
 
 	// The lock is held until the table is created and registered, so concurrent inserts into the same new table
 	// can't skip the creation and insert into a table that doesn't exist yet.
@@ -284,8 +305,9 @@ func (d *Database) Clone() (*Database, error) {
 	// 3. Deep copy the tables metadata
 	for name, table := range d.tables {
 		clonedTable := &Table{
-			Name:    table.Name,
-			Columns: make([]Column, len(table.Columns)),
+			Name:        table.Name,
+			Description: table.Description,
+			Columns:     make([]Column, len(table.Columns)),
 		}
 		copy(clonedTable.Columns, table.Columns)
 		dst.tables[name] = clonedTable

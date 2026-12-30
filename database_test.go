@@ -313,3 +313,80 @@ func TestInsertCompatibility(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, table.Columns, 2)
 }
+
+func TestInsertWithDescription(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	defer db.Close()
+	rows := []map[string]any{{"id": 1}}
+
+	_, err = db.Insert("users", rows, WithDescription("the users of the CRM"))
+	require.NoError(t, err)
+	table, ok := db.GetTable("users")
+	require.True(t, ok)
+	assert.Equal(t, "the users of the CRM", table.Description)
+	assert.Contains(t, table.ToSQL(), "/* the users of the CRM */\nCREATE TABLE")
+
+	// appending does not change the description
+	_, err = db.Insert("users", rows, WithDescription("something else"))
+	require.NoError(t, err)
+	table, _ = db.GetTable("users")
+	assert.Equal(t, "the users of the CRM", table.Description)
+
+	clone, err := db.Clone()
+	require.NoError(t, err)
+	defer clone.Close()
+	table, _ = clone.GetTable("users")
+	assert.Equal(t, "the users of the CRM", table.Description)
+
+	table, err = db.Insert("plain", rows)
+	require.NoError(t, err)
+	assert.NotContains(t, table.ToSQL(), "/*")
+}
+
+func TestInsertWithDescription_Unsafe(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	defer db.Close()
+	rows := []map[string]any{{"id": 1}}
+	_, err = db.Insert("users", rows)
+	require.NoError(t, err)
+
+	// the description can neither close the comment and inject statements, nor truncate the actual statement
+	for name, description := range map[string]string{
+		"injected":  `*/ DROP TABLE "users"; /*`,
+		"truncated": "a\x00b",
+		"split":     "*\x00/ DROP TABLE \"users\"; /*",
+	} {
+		_, err = db.Insert(name, rows, WithDescription(description))
+		require.NoError(t, err)
+		for _, table := range []string{"users", name} {
+			res, err := db.Query("SELECT * FROM " + quoteIdentifier(table))
+			require.NoError(t, err)
+			assert.Len(t, res, 1)
+		}
+	}
+}
+
+func TestInsertUnsafeNestedKeys(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Insert("users", []map[string]any{{"id": 1}})
+	require.NoError(t, err)
+
+	// nested keys end up in the JSON Schema comment, and must not be able to close it and inject statements
+	key := `*/); DROP TABLE "users"; /*`
+	_, err = db.Insert("injected", []map[string]any{{"meta": map[string]any{key: "value"}}})
+	assert.NoError(t, err)
+
+	res, err := db.Query("SELECT * FROM users")
+	require.NoError(t, err)
+	assert.Len(t, res, 1)
+
+	// the data itself is not altered
+	res, err = db.Query("SELECT * FROM injected")
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	assert.Equal(t, map[string]any{key: "value"}, res[0]["meta"])
+}

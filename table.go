@@ -22,9 +22,11 @@ type Column struct {
 
 // Table represents a SQLite table definition, including its columns
 // and logic for SQL generation and data ingestion.
+// Description is optional, and explains what the data is about or where it comes from (see WithDescription).
 type Table struct {
-	Name    string
-	Columns []Column
+	Name        string
+	Description string
+	Columns     []Column
 }
 
 // InferTable analyzes a slice of map data to determine the most appropriate
@@ -86,6 +88,7 @@ func (t *Table) Compatible(other *Table) bool {
 }
 
 // ToSQL generates a CREATE TABLE statement for the table.
+// If the table has a description, it is included as a SQL comment before the statement.
 // If a column has an inferred JSON schema, it is included as a SQL comment.
 func (t *Table) ToSQL() string {
 	if len(t.Columns) == 0 {
@@ -93,12 +96,15 @@ func (t *Table) ToSQL() string {
 	}
 
 	var sb strings.Builder
+	if t.Description != "" {
+		sb.WriteString(fmt.Sprintf("/* %s */\n", sanitizeComment(t.Description)))
+	}
 	sb.WriteString(fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (\n", quoteIdentifier(t.Name)))
 	for i, col := range t.Columns {
 		comment := ""
 		if col.JSONSchema != nil {
 			b, _ := json.Marshal(col.JSONSchema)
-			comment = fmt.Sprintf(" /* JSON Schema: %s */", string(b))
+			comment = fmt.Sprintf(" /* JSON Schema: %s */", sanitizeComment(string(b)))
 		}
 		sb.WriteString(fmt.Sprintf("  %s %s%s", quoteIdentifier(col.Name), col.Type, comment))
 		if i < len(t.Columns)-1 {
@@ -133,6 +139,12 @@ func (t *Table) GenerateInsertSQL() string {
 	sb.WriteString(")")
 
 	return sb.String()
+}
+
+// sanitizeComment makes a text safe to be placed in a SQL block comment, so that it can't close the comment early or
+// truncate the statement.
+func sanitizeComment(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\x00", ""), "*/", "* /")
 }
 
 // quoteIdentifier wraps a SQL identifier (table/column name) in double quotes
