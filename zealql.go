@@ -174,10 +174,12 @@ func (d *Database) GetTable(name string) (*Table, bool) {
 	return t, ok
 }
 
+// ListTables returns the names of the tables created via Insert, in no particular order. If there are none, it returns an
+// empty slice rather than nil, so that it's encoded in JSON as an empty array and not as null.
 func (d *Database) ListTables() []string {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	var names []string
+	names := make([]string, 0, len(d.tables))
 	for name := range d.tables {
 		names = append(names, name)
 	}

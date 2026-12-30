@@ -475,3 +475,17 @@ func TestDrop_CloneIsNotAffected(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, res, 1)
 }
+
+func TestListTables_Empty(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	defer db.Close()
+	assert.Equal(t, []string{}, db.ListTables())
+
+	_, err = db.Insert("users", []map[string]any{{"id": 1}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"users"}, db.ListTables())
+
+	require.NoError(t, db.Drop("users"))
+	assert.Equal(t, []string{}, db.ListTables())
+}
