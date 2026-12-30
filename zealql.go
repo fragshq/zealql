@@ -189,6 +189,8 @@ func (d *Database) ListTables() []string {
 // Query executes a SQL query against the database and returns the results
 // as a slice of maps. It automatically handles basic SQLite type conversion
 // and attempts to unmarshal JSON strings back into Go structures.
+// If there are no rows, it returns an empty slice rather than nil, so that it's encoded in JSON as an empty array and
+// not as null.
 func (d *Database) Query(query string, args ...any) ([]map[string]any, error) {
 	rows, err := d.db.Query(query, args...)
 	if err != nil {
@@ -205,7 +207,7 @@ func (d *Database) Query(query string, args ...any) ([]map[string]any, error) {
 		return nil, err
 	}
 
-	var results []map[string]any
+	results := make([]map[string]any, 0)
 	ptrs := make([]any, len(cols))
 	vals := make([]any, len(cols))
 	for i := range ptrs {

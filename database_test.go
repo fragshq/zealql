@@ -489,3 +489,15 @@ func TestListTables_Empty(t *testing.T) {
 	require.NoError(t, db.Drop("users"))
 	assert.Equal(t, []string{}, db.ListTables())
 }
+
+func TestQuery_NoRows(t *testing.T) {
+	db, err := NewDatabase()
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Insert("users", []map[string]any{{"id": 1}})
+	require.NoError(t, err)
+
+	res, err := db.Query("SELECT * FROM users WHERE id = 2")
+	require.NoError(t, err)
+	assert.Equal(t, []map[string]any{}, res)
+}
